@@ -1,5 +1,4 @@
 local wezterm = require('wezterm')
-local platform = require('utils.platform')
 
 ---@alias WeztermGPUBackend 'Vulkan'|'Metal'|'Gl'|'Dx12'
 ---@alias WeztermGPUDeviceType 'DiscreteGpu'|'IntegratedGpu'|'Cpu'|'Other'
@@ -16,8 +15,8 @@ local platform = require('utils.platform')
 ---@alias AdapterMap { [WeztermGPUBackend]: WeztermGPUAdapter|nil }|nil
 
 ---@class GpuAdapters
----@field __backends WeztermGPUBackend[]
----@field __preferred_backend WeztermGPUBackend
+---@field __loaded boolean
+---@field __count number adapters enumerated, once loaded
 ---@field DiscreteGpu AdapterMap
 ---@field IntegratedGpu AdapterMap
 ---@field Cpu AdapterMap
@@ -25,95 +24,51 @@ local platform = require('utils.platform')
 local GpuAdapters = {}
 GpuAdapters.__index = GpuAdapters
 
----See `https://github.com/gfx-rs/wgpu#supported-platforms` for more info on available backends
-GpuAdapters.AVAILABLE_BACKENDS = {
-   windows = { 'Dx12', 'Vulkan', 'Gl' },
-   linux = { 'Vulkan', 'Gl' },
-   mac = { 'Metal' },
-}
-
----@type WeztermGPUAdapter[]
----`wezterm.gui` is nil inside `wezterm-mux-server`, which evaluates this very
----same config file. Calling `enumerate_gpus()` there raises while the config is
----still being built, and WezTerm answers by discarding the ENTIRE config and
----falling back to its built-in defaults -- silently, with nothing in the server
----log. The visible symptom is `wezterm connect mux` handing you cmd.exe panes
----in a workspace called "default" instead of your shell in "main".
----An empty list is safe: `pick_manual`/`pick_best` already return nil (letting
----WezTerm choose), and the mux server never renders anything anyway.
-GpuAdapters.ENUMERATED_GPUS = wezterm.gui and wezterm.gui.enumerate_gpus() or {}
-
 ---@return GpuAdapters
 ---@private
 function GpuAdapters:init()
    local initial = {
-      __backends = self.AVAILABLE_BACKENDS[platform.os],
-      __preferred_backend = self.AVAILABLE_BACKENDS[platform.os][1],
+      __loaded = false,
+      __count = 0,
       DiscreteGpu = nil,
       IntegratedGpu = nil,
       Cpu = nil,
       Other = nil,
    }
 
-   -- iterate over the enumerated GPUs and create a lookup table (`AdapterMap`)
-   for _, adapter in ipairs(self.ENUMERATED_GPUS) do
-      if not initial[adapter.device_type] then
-         initial[adapter.device_type] = {}
-      end
-      initial[adapter.device_type][adapter.backend] = adapter
-   end
-
-   local gpu_adapters = setmetatable(initial, self)
-
-   return gpu_adapters
+   return setmetatable(initial, self)
 end
 
----Will pick the best adapter based on the following criteria:
----   1. Best GPU available (Discrete > Integrated > Other (for wgpu's OpenGl implementation on Discrete GPU) > Cpu)
----   2. Best graphics API available (based off my very scientific scroll a big log file in neovim test 😁)
+---Enumerate the adapters into `AdapterMap` lookup tables, on first use only.
 ---
----Graphics API choices are based on the platform:
----   - Windows: Dx12 > Vulkan > OpenGl
----   - Linux: Vulkan > OpenGl
----   - Mac: Metal
----@see GpuAdapters.AVAILABLE_BACKENDS
+---Not at require time: `enumerate_gpus()` measured ~480ms, against ~1ms for
+---every other module combined, and it ran on every config load (GUI start,
+---Ctrl+Shift+R, auto-reload) even though only the WebGpu front end reads the
+---answer. It also wakes the dGPU on Optimus.
 ---
----If the best adapter combo is not found, it will return `nil` and lets Wezterm decide the best adapter.
----
----Please note these are my own personal preferences and may not be the best for your system.
----If you want to manually choose the adapter, use `GpuAdapters:pick_manual(backend, device_type)`
----Or feel free to re-arrange `GpuAdapters.AVAILABLE_BACKENDS` to you liking
----@return WeztermGPUAdapter|nil
-function GpuAdapters:pick_best()
-   local adapters_options = self.DiscreteGpu
-   local preferred_backend = self.__preferred_backend
-
-   if not adapters_options then
-      adapters_options = self.IntegratedGpu
+---`wezterm.gui` is nil inside `wezterm-mux-server`, which evaluates this very
+---same config file. Calling `enumerate_gpus()` there raises while the config is
+---still being built, and WezTerm answers by discarding the ENTIRE config and
+---falling back to its built-in defaults -- silently, with nothing in the server
+---log. The visible symptom is `wezterm connect mux` handing you cmd.exe panes
+---in a workspace called "default" instead of your shell in "main".
+---An empty list is safe: `pick_manual` then returns nil (letting WezTerm
+---choose), and the mux server never renders anything anyway.
+---@private
+function GpuAdapters:_load()
+   if self.__loaded then
+      return
    end
+   self.__loaded = true
 
-   if not adapters_options then
-      adapters_options = self.Other
-      preferred_backend = 'Gl'
+   local enumerated = wezterm.gui and wezterm.gui.enumerate_gpus() or {}
+   self.__count = #enumerated
+   for _, adapter in ipairs(enumerated) do
+      if not self[adapter.device_type] then
+         self[adapter.device_type] = {}
+      end
+      self[adapter.device_type][adapter.backend] = adapter
    end
-
-   if not adapters_options then
-      adapters_options = self.Cpu
-   end
-
-   if not adapters_options then
-      wezterm.log_error('No GPU adapters found. Using Default Adapter.')
-      return nil
-   end
-
-   local adapter_choice = adapters_options[preferred_backend]
-
-   if not adapter_choice then
-      wezterm.log_error('Preferred backend not available. Using Default Adapter.')
-      return nil
-   end
-
-   return adapter_choice
 end
 
 ---Manually pick the adapter based on the backend and device type.
@@ -122,6 +77,13 @@ end
 ---@param device_type WeztermGPUDeviceType
 ---@return WeztermGPUAdapter|nil
 function GpuAdapters:pick_manual(backend, device_type)
+   self:_load()
+
+   -- Nothing enumerated at all is the mux server, not a missing GPU.
+   if self.__count == 0 then
+      return nil
+   end
+
    local adapters_options = self[device_type]
 
    if not adapters_options then

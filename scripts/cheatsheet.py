@@ -365,7 +365,7 @@ _ADV_MODES = (
 _COPY_MODE = (
     header('📋 Copy Mode  [F2]') +
         sub('Movement') +
-        row('h j k l / ←↓↑→',  'Move cursor')           +
+        row('←↓↑→',           'Move cursor')           +
         row('w / b / e',       'Word forward/back/end') +
         row('Ctrl+←/→',        'Jump word')             +
         row('0 / ^ / $',       'Line start/content/end')+

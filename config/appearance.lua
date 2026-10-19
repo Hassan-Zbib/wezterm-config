@@ -4,7 +4,12 @@ local backdrops = require('utils.backdrops')
 local colors = require('colors.custom')
 local p = require('colors.palette')
 
-local vulkan_dgpu = gpu_adapters:pick_manual('Vulkan', 'DiscreteGpu')
+-- See `front_end` in the table below for why this is OpenGL.
+local front_end = 'OpenGL' ---@type 'WebGpu' | 'OpenGL' | 'Software'
+
+-- Only WebGpu reads `webgpu_preferred_adapter`, and enumerating adapters costs
+-- ~480ms on every config load, so OpenGL skips it entirely.
+local vulkan_dgpu = front_end == 'WebGpu' and gpu_adapters:pick_manual('Vulkan', 'DiscreteGpu') or nil
 
 -- Start in focus mode (no backdrop image); pass `false` to start on a backdrop.
 -- Built before the table so `win32_system_backdrop` below reads the focus state
@@ -34,9 +39,9 @@ return {
    -- choose an adapter; Optimus puts it on the dGPU here (nvidia-smi lists
    -- wezterm-gui).
    --
-   -- To drop glass for WebGpu, set front_end to 'WebGpu': it picks up the
-   -- Vulkan dGPU below. Vulkan ran 2h at ~750MB private bytes without the Dx12
-   -- leak described next.
+   -- To drop glass for WebGpu, set `front_end` at the top of this file to
+   -- 'WebGpu': it picks up the Vulkan dGPU below. Vulkan ran 2h at ~750MB
+   -- private bytes without the Dx12 leak described next.
    --
    -- Dx12 history, on nightly 20260917-114457-b09b56c2: WebGpu leaked committed
    -- memory at ~100MB/s until the GUI hung (AppHangB1): 67GB of private bytes
@@ -55,11 +60,11 @@ return {
    -- set_config_overrides), and on the dGPU it crashed when GHelper powered
    -- that off on battery.
    --
-   -- When switching back, guard it as `vulkan_dgpu and 'WebGpu' or 'OpenGL'`:
-   -- `pick_manual` returns nil when the adapter is not enumerated, and WebGpu
-   -- then chooses for itself -- which on Windows means Dx12, the path that
-   -- leaked.
-   front_end = 'OpenGL', ---@type 'WebGpu' | 'OpenGL' | 'Software'
+   -- When switching back, check the log for "No GPU adapters found" or
+   -- "Preferred backend not available": `pick_manual` returns nil when the
+   -- adapter is not enumerated, and WebGpu then chooses for itself -- which on
+   -- Windows means Dx12, the path that leaked.
+   front_end = front_end,
    webgpu_power_preference = 'HighPerformance',
    webgpu_preferred_adapter = vulkan_dgpu,
    -- webgpu_preferred_adapter = gpu_adapters:pick_manual('Dx12', 'DiscreteGpu'),

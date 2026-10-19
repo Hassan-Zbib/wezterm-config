@@ -13,15 +13,23 @@ __urlencode() {
     for ((i=0; i<${#string}; i++)); do
         char="${string:$i:1}"
         case "$char" in
-            [a-zA-Z0-9.~_/-]) encoded+="$char" ;;
+            [a-zA-Z0-9.~_:/-]) encoded+="$char" ;;
             *) printf -v hex '%02X' "'$char"; encoded+="%$hex" ;;
         esac
     done
     echo "$encoded"
 }
 
+# WezTerm uses this URL as the cwd for new splits and tabs, and on Windows it
+# rejects the MSYS form /c/Users/... ("is not readable and will not be used" in
+# the mux log), so every split fell back to default_cwd. Send /C:/Users/...
+# instead -- with the ':' left unencoded, since %3A is not read as a drive.
 __wezterm_set_cwd() {
-    printf '\033]7;file://localhost%s\033\\' "$(__urlencode "$PWD")"
+    local dir=$PWD
+    if [[ $dir =~ ^/([a-zA-Z])(/.*)?$ ]]; then
+        dir="/${BASH_REMATCH[1]^^}:${BASH_REMATCH[2]:-/}"
+    fi
+    printf '\033]7;file://localhost%s\033\\' "$(__urlencode "$dir")"
 }
 
 # OSC 133: Mark prompt boundaries for ScrollToPrompt (Shift+Up/Down)

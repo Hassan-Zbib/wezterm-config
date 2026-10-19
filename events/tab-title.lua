@@ -3,6 +3,7 @@
 ------------------------------------------------------------------------------------------
 
 local wezterm = require('wezterm')
+local backdrops = require('utils.backdrops')
 local Cells = require('utils.cells')
 local p = require('colors.palette')
 local OptsValidator = require('utils.opts-validator')
@@ -233,7 +234,7 @@ function Tab:set_info(event_opts, tab, max_width)
    local domain_name = tab.active_pane.domain_name or ''
    self.is_wsl = domain_name:match('^WSL') ~= nil or process_name:match('^wsl') ~= nil
    self.is_admin = (
-      tab.active_pane.title:match('^Administrator: ') or tab.active_pane.title:match('(Admin)')
+      tab.active_pane.title:match('^Administrator: ') or tab.active_pane.title:match('%(Admin%)')
    ) ~= nil
    self.unseen_output = false
    self.unseen_output_count = 0
@@ -444,39 +445,33 @@ M.setup = function(opts)
    end)
 
    -- CUSTOM EVENT
-   -- Event listener to manually update the tab name
+   -- Show or hide the tab bar. Both tab bar toggles go through backdrops, which
+   -- owns the window's override table: `set_config_overrides` replaces the
+   -- whole table, so a toggle that passed only its own keys reset the other
+   -- toggle and the glass backdrop.
    wezterm.on('tabs.toggle-tab-bar', function(window, _pane)
-      local effective_config = window:effective_config()
-      window:set_config_overrides({
-         enable_tab_bar = not effective_config.enable_tab_bar,
-         background = effective_config.background,
+      backdrops:set_tab_bar(window, {
+         enable_tab_bar = not window:effective_config().enable_tab_bar,
       })
    end)
 
    -- CUSTOM EVENT
    -- Flip tab bar position (top <-> bottom). Window buttons follow the bar.
    wezterm.on('tabs.toggle-tab-bar-position', function(window, _pane)
-      local effective_config = window:effective_config()
-      local new_pos = not effective_config.tab_bar_at_bottom
-      window:set_config_overrides({
-         tab_bar_at_bottom = new_pos,
-         background = effective_config.background,
-         enable_tab_bar = effective_config.enable_tab_bar,
+      backdrops:set_tab_bar(window, {
+         tab_bar_at_bottom = not window:effective_config().tab_bar_at_bottom,
       })
    end)
 
    -- BUILTIN EVENT
+   -- A tab seen for the first time must still go through `update_cells`: it
+   -- used to render straight after `create_cells`, so a new tab drew as a
+   -- blank, uncoloured pill until the next redraw.
    wezterm.on('format-tab-title', function(tab, _tabs, _panes, _config, hover, max_width)
-      if not tab_list[tab.tab_id] then
-         tab_list[tab.tab_id] = Tab:new()
-         tab_list[tab.tab_id]:set_info(valid_opts, tab, max_width)
-         tab_list[tab.tab_id]:create_cells()
-         return tab_list[tab.tab_id]:render()
-      end
-
-      tab_list[tab.tab_id]:set_info(valid_opts, tab, max_width)
-      tab_list[tab.tab_id]:update_cells(valid_opts, tab.is_active, hover)
-      return tab_list[tab.tab_id]:render()
+      local entry = tab_entry(tab.tab_id)
+      entry:set_info(valid_opts, tab, max_width)
+      entry:update_cells(valid_opts, tab.is_active, hover)
+      return entry:render()
    end)
 end
 

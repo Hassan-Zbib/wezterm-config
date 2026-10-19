@@ -217,9 +217,4 @@ function Cells:render_all()
    return cells
 end
 
----Reset all segments
-function Cells:reset()
-   self.segments = {}
-end
-
 return Cells

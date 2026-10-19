@@ -270,11 +270,17 @@ end
 ---`window_background_opacity` stays 1.0: with background layers set, WezTerm
 ---ignores it, and the glass look gets its transparency from the focus layer.
 ---The system backdrop is Acrylic only while glass is on screen.
+---
+---This is the ONE place a window's overrides are built. `set_config_overrides`
+---replaces the whole table, so every caller -- the tab bar toggles included,
+---via `set_tab_bar` -- has to pass all of it or silently reset the rest.
 ---@private
 ---@param window any WezTerm Window see: https://wezfurlong.org/wezterm/config/lua/window/index.html
 ---@param background_opts table background option
-function BackDrops:_set_opt(window, background_opts)
+---@param tab_bar? { enable_tab_bar?: boolean, tab_bar_at_bottom?: boolean } tab bar changes; anything left out keeps the window's current value
+function BackDrops:_set_opt(window, background_opts, tab_bar)
    local effective = window:effective_config()
+   tab_bar = tab_bar or {}
    local override = {
       background = background_opts,
       enable_tab_bar = effective.enable_tab_bar,
@@ -282,6 +288,12 @@ function BackDrops:_set_opt(window, background_opts)
       window_background_opacity = 1.0,
       win32_system_backdrop = self:system_backdrop(),
    }
+   if tab_bar.enable_tab_bar ~= nil then
+      override.enable_tab_bar = tab_bar.enable_tab_bar
+   end
+   if tab_bar.tab_bar_at_bottom ~= nil then
+      override.tab_bar_at_bottom = tab_bar.tab_bar_at_bottom
+   end
    -- Memoize per-window: set_config_overrides triggers a config reload that
    -- can disrupt key-table dispatch. Skip the call when nothing changed. The
    -- system backdrop is in the signature because glass changes nothing else:
@@ -303,38 +315,13 @@ function BackDrops:_set_opt(window, background_opts)
    window:set_config_overrides(override)
 end
 
----Override the current window options for background with focus color
----@private
+---Change the tab bar while keeping the current background, glass and scrim.
+---Used by the tab bar toggles in events/tab-title.lua.
 ---@param window any WezTerm Window see: https://wezfurlong.org/wezterm/config/lua/window/index.html
-function BackDrops:_set_focus_opt(window)
-   local opts = {
-      background = {
-         {
-            source = { Color = self.focus_color },
-            height = '120%',
-            width = '120%',
-            vertical_offset = '-10%',
-            horizontal_offset = '-10%',
-            opacity = 1,
-         },
-      },
-      enable_tab_bar = window:effective_config().enable_tab_bar,
-      tab_bar_at_bottom = window:effective_config().tab_bar_at_bottom,
-   }
-   window:set_config_overrides(opts)
-end
-
----Convert the `files` array to a table of `InputSelector` choices
----see: https://wezfurlong.org/wezterm/config/lua/keyassignment/InputSelector.html
-function BackDrops:choices()
-   local choices = {}
-   for idx, file in ipairs(self.images) do
-      table.insert(choices, {
-         id = tostring(idx),
-         label = file:match('([^/]+)$'),
-      })
-   end
-   return choices
+---@param tab_bar { enable_tab_bar?: boolean, tab_bar_at_bottom?: boolean }
+function BackDrops:set_tab_bar(window, tab_bar)
+   local background_opts = self.focus_on and self:_create_focus_opts() or self:_create_opts()
+   self:_set_opt(window, background_opts, tab_bar)
 end
 
 ---Select a random background from the loaded `files`
@@ -346,43 +333,6 @@ function BackDrops:random(window)
    if window ~= nil then
       self:_set_opt(window, self:_create_opts())
    end
-end
-
----Cycle the loaded `files` and select the next background
----@param window any WezTerm `Window` see: https://wezfurlong.org/wezterm/config/lua/window/index.html
-function BackDrops:cycle_forward(window)
-   if self.focus_on then return end
-   if self.current_idx == #self.images then
-      self.current_idx = 1
-   else
-      self.current_idx = self.current_idx + 1
-   end
-   self:_set_opt(window, self:_create_opts())
-end
-
----Cycle the loaded `files` and select the previous background
----@param window any WezTerm `Window` see: https://wezfurlong.org/wezterm/config/lua/window/index.html
-function BackDrops:cycle_back(window)
-   if self.focus_on then return end
-   if self.current_idx == 1 then
-      self.current_idx = #self.images
-   else
-      self.current_idx = self.current_idx - 1
-   end
-   self:_set_opt(window, self:_create_opts())
-end
-
----Set a specific background from the `files` array
----@param window any WezTerm `Window` see: https://wezfurlong.org/wezterm/config/lua/window/index.html
----@param idx number index of the `files` array
-function BackDrops:set_img(window, idx)
-   if idx > #self.images or idx < 0 then
-      wezterm.log_error('Index out of range')
-      return
-   end
-
-   self.current_idx = idx
-   self:_set_opt(window, self:_create_opts())
 end
 
 ---Switch to the next image category and apply the first image in it.

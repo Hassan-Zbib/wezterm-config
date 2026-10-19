@@ -2,8 +2,6 @@ local wezterm = require('wezterm')
 local act = wezterm.action
 local platform = require('utils.platform')
 local actions = require('utils.actions')
-local sessions = require('utils.sessions')
-local workspaces = require('utils.workspaces')
 
 local mod = {}
 local key = {}
@@ -55,16 +53,12 @@ M.setup = function()
          {
             brief = 'New Workspace',
             icon = 'md_plus_box_outline',
-            action = wezterm.action_callback(function(win, p)
-               workspaces.new_workspace(win, p)
-            end),
+            action = actions.new_workspace,
          },
          {
             brief = 'Rename Workspace',
             icon = 'md_form_textbox',
-            action = wezterm.action_callback(function(win, p)
-               workspaces.rename_workspace(win, p)
-            end),
+            action = actions.rename_workspace,
          },
          {
             brief = 'SSH Host Connect  [F7]',
@@ -89,37 +83,27 @@ M.setup = function()
          {
             brief = 'Save Session (Named)',
             icon = 'md_content_save_edit',
-            action = wezterm.action_callback(function(win, p)
-               sessions.save_as(win, p)
-            end),
+            action = actions.save_session_as,
          },
          {
             brief = 'Restore Session',
             icon = 'md_backup_restore',
-            action = wezterm.action_callback(function(win, p)
-               sessions.restore_picker(win, p)
-            end),
+            action = actions.restore_session,
          },
          {
             brief = 'Restore Session Into Another Workspace',
             icon = 'md_content_duplicate',
-            action = wezterm.action_callback(function(win, p)
-               sessions.restore_as(win, p)
-            end),
+            action = actions.restore_session_as,
          },
          {
             brief = 'Rename Session',
             icon = 'md_rename',
-            action = wezterm.action_callback(function(win, p)
-               sessions.rename(win, p)
-            end),
+            action = actions.rename_session,
          },
          {
             brief = 'Delete Session',
             icon = 'md_delete',
-            action = wezterm.action_callback(function(win, p)
-               sessions.delete(win, p)
-            end),
+            action = actions.delete_session,
          },
          {
             brief = 'Toggle Fullscreen  [F11]',

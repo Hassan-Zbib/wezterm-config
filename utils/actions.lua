@@ -6,7 +6,8 @@
 ---Built once here, a key and its palette entry run the same code.
 ---
 ---Building them at require time also matters for the palette: its handler runs
----on every F8, and each `wezterm.action_callback` call registers a new event.
+---on every F8, and each `wezterm.action_callback` call registers a new event
+---that is never removed. That is why palette-only callbacks live here too.
 local wezterm = require('wezterm')
 local act = wezterm.action
 local backdrops = require('utils.backdrops')
@@ -33,6 +34,35 @@ end)
 
 M.save_session = wezterm.action_callback(function(window, pane)
    sessions.save(window, pane)
+end)
+
+-- palette-only workspace and session actions --
+M.new_workspace = wezterm.action_callback(function(window, pane)
+   workspaces.new_workspace(window, pane)
+end)
+
+M.rename_workspace = wezterm.action_callback(function(window, pane)
+   workspaces.rename_workspace(window, pane)
+end)
+
+M.save_session_as = wezterm.action_callback(function(window, pane)
+   sessions.save_as(window, pane)
+end)
+
+M.restore_session = wezterm.action_callback(function(window, pane)
+   sessions.restore_picker(window, pane)
+end)
+
+M.restore_session_as = wezterm.action_callback(function(window, pane)
+   sessions.restore_as(window, pane)
+end)
+
+M.rename_session = wezterm.action_callback(function(window, pane)
+   sessions.rename(window, pane)
+end)
+
+M.delete_session = wezterm.action_callback(function(window, pane)
+   sessions.delete(window, pane)
 end)
 
 M.ssh_picker = wezterm.action_callback(function(window, pane)

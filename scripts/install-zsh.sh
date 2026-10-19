@@ -27,7 +27,9 @@
 #   ./install-zsh.sh --force   # reinstall even if already present
 #
 # Idempotent: exits early when the target version is already installed, so
-# dotbot can run it on every ./install.
+# dotbot can run it on every ./install. Either way it also makes sure /etc/passwd
+# holds your account (see ensure_passwd_entry), which saves an LSA lookup on
+# every MSYS process start.
 # ============================================================
 set -euo pipefail
 
@@ -66,10 +68,45 @@ done
 DEST="/c/Program Files/Git"
 ZSH_EXE="$DEST/usr/bin/zsh.exe"
 
+# ---- static account entry ----
+# The MSYS runtime resolves the current user through /etc/nsswitch.conf, and
+# Git for Windows ships `passwd: files db` with no /etc/passwd at all. `files`
+# therefore always misses and every MSYS process start -- zsh itself, and each
+# coreutils fork after it -- falls through to `db`, a query to Windows' LSA.
+# With a Microsoft account that query intermittently stalls, which is part of
+# why a new tab was sometimes seconds slower than the next one.
+#
+# Writing the current user's entry lets `files` answer. `db` stays as the
+# fallback, so every other account still resolves exactly as before; the
+# entry is mkpasswd's own output, so it matches what `db` would have said
+# (home /c/Users/<you> from db_home, the same uid/gid).
+#
+# Runs on every ./install, including the already-installed early exit below,
+# because a Git for Windows upgrade or reinstall can drop the file. Rewrites the
+# line only when it differs, and skips with a note rather than failing when the
+# shell is not elevated -- it is a speed-up, not a requirement.
+ensure_passwd_entry() {
+   local passwd="$DEST/etc/passwd" entry name
+   entry="$(mkpasswd -c)" || return 0
+   name="${entry%%:*}"
+   if [[ -f "$passwd" ]] && grep -qxF -- "$entry" "$passwd"; then
+      return 0
+   fi
+   if ! touch "$passwd" 2>/dev/null; then
+      echo "note: /etc/passwd has no entry for $name -- re-run from an elevated" >&2
+      echo "      shell to skip the per-process account lookup." >&2
+      return 0
+   fi
+   sed -i "/^${name}:/d" "$passwd"
+   printf '%s\n' "$entry" >> "$passwd"
+   echo "==> wrote $name to /etc/passwd"
+}
+
 # ---- already installed? ----
 if [[ $FORCE -eq 0 && -x "$ZSH_EXE" ]]; then
    if "$ZSH_EXE" --version 2>/dev/null | grep -q "zsh $ZSH_VER"; then
       echo "zsh $ZSH_VER already installed at $ZSH_EXE"
+      ensure_passwd_entry
       exit 0
    fi
 fi
@@ -125,6 +162,8 @@ echo "==> unpacking into $DEST"
 #
 # After extraction rather than via --exclude, so a --force reinstall drops it too.
 rm -f "$DEST/etc/zsh/zprofile"
+
+ensure_passwd_entry
 
 echo "==> installed: $("$ZSH_EXE" --version)"
 echo "==> WezTerm path: $(cygpath -w "$ZSH_EXE")"

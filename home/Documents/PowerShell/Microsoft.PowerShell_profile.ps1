@@ -51,9 +51,12 @@ if ($env:TERM_PROGRAM -ne "WarpTerminal") {
         [Console]::Write("${esc}]133;D${bel}")
 
         # OSC 7 — report current working directory
+        # As /C:/Users/..., the only shape WezTerm on Windows accepts as the
+        # cwd for new splits and tabs; the MSYS form /c/Users/... is rejected
+        # and every split fell back to default_cwd.
         $cwd = (Get-Location).Path.Replace('\', '/')
-        if ($cwd -match '^([A-Z]):(.*)') {
-            $cwd = '/' + $Matches[1].ToLower() + $Matches[2]
+        if ($cwd -match '^[A-Za-z]:') {
+            $cwd = '/' + $cwd
         }
         [Console]::Write("${esc}]7;file://localhost${cwd}${bel}")
 

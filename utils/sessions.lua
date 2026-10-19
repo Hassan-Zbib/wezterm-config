@@ -39,10 +39,17 @@ local function toast(window, title, message)
    window:toast_notification(title, message, nil, 4000)
 end
 
+---Set once the directory is known to exist, so `cmd.exe` is spawned at most
+---once per config load rather than on every hub listing and every save.
+local dir_ready = false
+
 ---Create the sessions directory if it is missing.
 local function ensure_dir()
+   if dir_ready then
+      return
+   end
    local win_path = SESSIONS_DIR:gsub('/', '\\')
-   wezterm.run_child_process({
+   dir_ready = wezterm.run_child_process({
       'cmd',
       '/c',
       'if not exist "' .. win_path .. '" mkdir "' .. win_path .. '"',
@@ -180,8 +187,10 @@ end
 
 ---Turn whatever `get_current_working_dir()` hands back into a path the spawn
 ---APIs will accept. Two invalid shapes show up on Windows:
----   /C:/Users/hassa  -- WezTerm's fallback when a pane never sent OSC 7
----   /c/Users/hassa   -- the MSYS form the zsh/bash/pwsh integrations emit
+---   /C:/Users/hassa  -- what the zsh/bash/pwsh integrations emit, and
+---                       WezTerm's fallback when a pane never sent OSC 7
+---   /c/Users/hassa   -- the MSYS form those integrations used to emit; a shell
+---                       started before that changed still sends it
 ---WSL panes are left alone: their cwd really is a Linux path.
 ---@param cwd any result of pane:get_current_working_dir()
 ---@param domain string?

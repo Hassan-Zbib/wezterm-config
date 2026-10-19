@@ -36,9 +36,17 @@ _cached_init() {
 # This runs on every prompt, so the percent-encoding is done with parameter
 # expansion rather than a loop: (#m) captures each character that is not
 # URL-safe, and $MATCH is converted to two uppercase hex digits.
+#
+# The drive is rewritten first: WezTerm turns this URL into the cwd for new
+# splits and tabs, and on Windows it rejects the MSYS form /c/Users/... ("is
+# not readable and will not be used" in the mux log), so every split fell back
+# to default_cwd. /C:/Users/... is the shape it accepts, which is also why ':'
+# is in the URL-safe set -- an encoded %3A is not read as a drive.
 __wezterm_set_cwd() {
    setopt localoptions extendedglob
-   local enc=${PWD//(#m)[^a-zA-Z0-9.~_\/-]/%${(l:2::0:)$(([##16]#MATCH))}}
+   local dir=$PWD
+   [[ $dir == /[a-zA-Z] || $dir == /[a-zA-Z]/* ]] && dir=/${(U)dir[2]}:${${dir[3,-1]}:-/}
+   local enc=${dir//(#m)[^a-zA-Z0-9.~_:\/-]/%${(l:2::0:)$(([##16]#MATCH))}}
    printf '\033]7;file://localhost%s\033\\' "$enc"
 }
 
@@ -106,27 +114,97 @@ if [[ -z "$CLAUDECODE" ]]; then
 fi
 
 # ---- Completion ----
-# compaudit (the insecure-directory scan) is the slow half of compinit. Run the
-# full check at most once a day; otherwise -C trusts the existing dump.
+# compinit and carapace run AFTER the first prompt is drawn: _zshrc_completion
+# below is queued with zsh-defer in the Load section. Together they were the
+# largest item left in startup -- compinit alone measured 32ms warm but 200-340ms
+# on a cold start (the first tab after the machine sat idle), all of it before
+# the prompt appeared. Deferred, it lands while you are still reading the
+# prompt; a Tab pressed in that first instant gets fzf-tab over zsh's plain
+# completion instead.
 #
-# The glob sits in an array assignment on purpose. Inside [[ ]] a (#q...)
-# qualifier only globs under EXTENDED_GLOB, which is off here, so the old
-# `-n $dump(#qN.mh+24)` test was a non-empty string -- always true, and
-# compaudit ran on every tab (~80ms, more under load).
-#
-# The age is read off a stamp written after each full check, not the dump:
-# compinit only rewrites the dump when fpath changes, so once the dump is a day
-# old its mtime would keep the full check running every time anyway.
-autoload -Uz compinit
-_cstamp=$_zc/compaudit.stamp
-_cstale=($_cstamp(N.mh+24))
-if [[ ! -s $_zc/zcompdump || ! -e $_cstamp || -n $_cstale ]]; then
-   compinit -d "$_zc/zcompdump"
-   print -r -- ok >| $_cstamp
-else
-   compinit -C -d "$_zc/zcompdump"
-fi
-unset _cstamp _cstale
+# Until compinit defines the real compdef, this stub queues calls made during
+# startup -- zoxide's init registers `z` with one -- and _zshrc_completion
+# replays them.
+typeset -ga _compdef_queue
+compdef() { _compdef_queue+=("${(j: :)${(@q)@}}") }
+
+_zshrc_completion() {
+   # compaudit (the insecure-directory scan) is the slow half of compinit. Run
+   # the full check at most once a day; otherwise -C trusts the existing dump.
+   #
+   # The glob sits in an array assignment on purpose. Inside [[ ]] a (#q...)
+   # qualifier only globs under EXTENDED_GLOB, which is off here, so the old
+   # `-n $dump(#qN.mh+24)` test was a non-empty string -- always true, and
+   # compaudit ran on every tab (~80ms, more under load).
+   #
+   # The age is read off a stamp written after each full check, not the dump:
+   # compinit only rewrites the dump when fpath changes, so once the dump is a
+   # day old its mtime would keep the full check running every time anyway.
+   #
+   # -i: when compaudit does find an insecure directory, skip it rather than
+   # ask. The y/n prompt it would otherwise print cannot be answered from a
+   # deferred call, which runs while zle owns the terminal.
+   local cstamp=$_zc/compaudit.stamp
+   local -a cstale=($cstamp(N.mh+24))
+   autoload -Uz compinit
+   if [[ ! -s $_zc/zcompdump || ! -e $cstamp || -n $cstale ]]; then
+      compinit -i -d "$_zc/zcompdump"
+      print -r -- ok >| $cstamp
+   else
+      compinit -C -d "$_zc/zcompdump"
+   fi
+
+   local call
+   for call in $_compdef_queue; do
+      eval "compdef $call"
+   done
+   unset _compdef_queue
+
+   # ---- carapace ----
+   # One binary supplying completions for ~500 commands (docker, kubectl, gh,
+   # cargo, git, eza, winget...), so per-tool completion files never need
+   # generating. `uv` is the one tool here it does not know.
+   #
+   # Must come after compinit: the init is one big `compdef` call.
+   #
+   # Its first line prepends carapace's shim dir as a Windows path with a ';'
+   # separator, which zsh splits on ':' into two broken PATH entries. That dir
+   # is never created by this install, so the line is dropped rather than
+   # translated.
+   #
+   # The sed is what makes carapace work at all on Windows. Its completer
+   # exports the shell's state to the binary, and CARAPACE_SHELL_FUNCTIONS is
+   # `print -l ${(ok)functions}` -- evaluated *during* completion, so it lists
+   # every _* function compinit has autoloaded: ~28KB on its own.
+   # CreateProcess caps the whole environment block at 32767 chars, so the exec
+   # failed with
+   #     xargs: environment is too large for exec
+   # and every carapace-owned command (git, glow, bat, eza...) silently
+   # completed to nothing. The variable only feeds specs that complete shell
+   # function names, none of which are used here, so it is blanked. The other
+   # CARAPACE_SHELL_* exports are a few KB together and stay.
+   if (( $+commands[carapace] )); then
+      local cara="$_zc/carapace.zsh"
+      if [[ ! -s $cara || ${commands[carapace]} -nt $cara ]]; then
+         carapace _carapace zsh 2>/dev/null \
+            | grep -v '^export PATH=' \
+            | sed 's/^\([[:space:]]*declare -x CARAPACE_SHELL_FUNCTIONS=\).*/\1""/' >| $cara
+      fi
+      source $cara
+
+      # carapace's completer ends in a `while` loop over its result blocks, so
+      # it returns 0 whether or not it added anything -- and zsh's completer
+      # chain stops at the first success, so the _files fallback below could
+      # never run. Wrap it to report the truth. Idempotent: re-sourcing this
+      # file re-sources the cache first, which restores the original function.
+      functions[_carapace_unwrapped]=$functions[_carapace_completer]
+      _carapace_completer() {
+         local -i _nm=$compstate[nmatches]
+         _carapace_unwrapped "$@"
+         (( compstate[nmatches] > _nm ))
+      }
+   fi
+}
 
 # Fall back to plain filename completion when the command's own completer came
 # up empty. zsh only runs the second completer when the first matched nothing,
@@ -135,54 +213,10 @@ unset _cstamp _cstale
 # exactly one candidate -- without the fallback, `glow R<Tab>` offers nothing
 # even though README.md is the only match.
 #
-# Only effective together with the _carapace_completer wrapper below: carapace's
+# Only effective together with the _carapace_completer wrapper above: carapace's
 # function ends in a `while` loop, so it reports success even when it added no
 # matches, and zsh would stop before reaching _files.
 zstyle ':completion:*' completer _complete _files
-
-# ---- carapace ----
-# One binary supplying completions for ~500 commands (docker, kubectl, gh,
-# cargo, git, eza, winget...), so per-tool completion files never need
-# generating. `uv` is the one tool here it does not know.
-#
-# Must come after compinit: the init is one big `compdef` call.
-#
-# Its first line prepends carapace's shim dir as a Windows path with a ';'
-# separator, which zsh splits on ':' into two broken PATH entries. That dir is
-# never created by this install, so the line is dropped rather than translated.
-#
-# The sed is what makes carapace work at all on Windows. Its completer exports
-# the shell's state to the binary, and CARAPACE_SHELL_FUNCTIONS is
-# `print -l ${(ok)functions}` -- evaluated *during* completion, so it lists every
-# _* function compinit has autoloaded: ~28KB on its own. CreateProcess caps the
-# whole environment block at 32767 chars, so the exec failed with
-#     xargs: environment is too large for exec
-# and every carapace-owned command (git, glow, bat, eza...) silently completed
-# to nothing. The variable only feeds specs that complete shell function names,
-# none of which are used here, so it is blanked. The other CARAPACE_SHELL_*
-# exports are a few KB together and stay.
-if (( $+commands[carapace] )); then
-   _cara="$_zc/carapace.zsh"
-   if [[ ! -s $_cara || ${commands[carapace]} -nt $_cara ]]; then
-      carapace _carapace zsh 2>/dev/null \
-         | grep -v '^export PATH=' \
-         | sed 's/^\([[:space:]]*declare -x CARAPACE_SHELL_FUNCTIONS=\).*/\1""/' >| $_cara
-   fi
-   source $_cara
-   unset _cara
-
-   # carapace's completer ends in a `while` loop over its result blocks, so it
-   # returns 0 whether or not it added anything -- and zsh's completer chain
-   # stops at the first success, so the _files fallback set above could never
-   # run. Wrap it to report the truth. Idempotent: re-sourcing this file
-   # re-sources the cache first, which restores the original function.
-   functions[_carapace_unwrapped]=$functions[_carapace_completer]
-   _carapace_completer() {
-      local -i _nm=$compstate[nmatches]
-      _carapace_unwrapped "$@"
-      (( compstate[nmatches] > _nm ))
-   }
-fi
 
 # ---- Key bindings ----
 # zsh uses ZLE, not GNU Readline, so it reads neither ~/.inputrc nor Git's
@@ -504,14 +538,27 @@ if [[ -r $_antidote ]]; then
    fi
    source $_plugins_zsh
    unset _plugins_txt _plugins_zsh
-
-   # The deferred autosuggestions load skips precmd hooks (defer-options
-   # above), so start it here: queued after it, this runs as soon as it lands.
-   # -a: nothing to redraw, since binding widgets changes nothing on screen.
-   (( $+functions[zsh-defer] )) && zsh-defer -a -c \
-      '(( $+functions[_zsh_autosuggest_start] )) && _zsh_autosuggest_start'
 fi
 unset _antidote
+
+# Deferred work runs in queue order, so the order here is load-bearing:
+#   1. autosuggestions is sourced (queued inside the bundle above).
+#   2. _zshrc_completion (see Completion above). compinit redefines the
+#      completion widgets with `zle -C`, so it must land BEFORE step 3 wraps
+#      them; with MANUAL_REBIND nothing would ever re-wrap them. fzf-tab is
+#      sourced eagerly before all of this, which it supports: enable-fzf-tab
+#      autoloads _main_complete itself and handles being initialised ahead of
+#      compinit.
+#   3. The deferred autosuggestions load skips precmd hooks (defer-options
+#      above), so start it here: queued after it, this runs as soon as it lands.
+# -a: nothing to redraw, since none of it changes anything on screen.
+if (( $+functions[zsh-defer] )); then
+   zsh-defer -a _zshrc_completion
+   zsh-defer -a -c \
+      '(( $+functions[_zsh_autosuggest_start] )) && _zsh_autosuggest_start'
+else
+   _zshrc_completion
+fi
 
 # ---- Post-load ----
 # ZSH_HIGHLIGHT_STYLES only exists once the plugin has been sourced.
