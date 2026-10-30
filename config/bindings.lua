@@ -4,12 +4,10 @@ local backdrops = require('utils.backdrops')
 local cull = require('utils.cull')
 local domain_manager = require('utils.domains')
 local actions = require('utils.actions')
+local maximized = require('utils.maximized')
 local act = wezterm.action
 
 local mod = {}
--- window id -> true while Alt+Ctrl+Enter holds it maximized. Per window, so
--- maximizing one window does not flip the toggle or freeze Alt+-/= in another.
-local maximized = {}
 
 if platform.is_mac then
    mod.SUPER = 'SUPER'

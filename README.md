@@ -163,7 +163,7 @@ wezterm-config/
 │
 ├── events/
 │   ├── augment-command-palette.lua # Custom commands in Command Palette (F8)
-│   ├── gui-attached.lua            # Size and centre the startup window on the primary screen
+│   ├── gui-attached.lua            # Maximize or centre the startup window without resizing its panes
 │   ├── left-status.lua             # Leader key / key-table indicator
 │   ├── right-status.lua            # Workspace, background state, clock, RAM, battery
 │   ├── tab-title.lua               # Tab title formatting
@@ -176,6 +176,7 @@ wezterm-config/
 │   ├── cells.lua                   # Status bar segment builder
 │   ├── gpu-adapter.lua             # GPU auto-selection for WebGPU
 │   ├── math.lua                    # Math helpers
+│   ├── maximized.lua               # Which windows are held maximized (shared state)
 │   ├── opts-validator.lua          # Config validation
 │   ├── platform.lua                # OS detection
 │   ├── sessions.lua                # Session save/restore
