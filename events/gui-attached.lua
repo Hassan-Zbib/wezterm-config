@@ -15,6 +15,11 @@ local M = {}
 -- a window that is about screen-sized -- its panes came from a maximized window,
 -- so maximizing hands them back the same cells -- and only centre a smaller one.
 --
+-- "The same cells" holds only because the window has a native title bar: see
+-- `window_decorations` in config/appearance.lua. Without one WezTerm opens the
+-- window a row too tall, and the maximize below then turned every attach into
+-- a 70 -> 71 -> 70 row bounce.
+--
 -- This used to resize every window to 80% of the screen, which shrank every pane
 -- on every attach while its TUI was mid-draw. A shrink leaves a cursor aimed
 -- past the new right edge parked one cell outside the pane (wezterm#8242), the

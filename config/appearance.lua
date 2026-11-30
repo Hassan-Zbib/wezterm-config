@@ -150,30 +150,36 @@ return {
    -- Acrylic while focus-mode glass is on (Alt+Ctrl+b), otherwise off. The
    -- glass needs the OpenGL front end above: see utils/backdrops.lua.
    win32_system_backdrop = backdrops:system_backdrop(),
-   window_decorations = 'INTEGRATED_BUTTONS|RESIZE',
-   integrated_title_button_alignment = 'Right',
-   integrated_title_button_style = 'Windows',
-   integrated_title_buttons = { 'Hide', 'Maximize', 'Close' },
+   -- The native title bar, NOT 'INTEGRATED_BUTTONS|RESIZE' or 'RESIZE'. Both of
+   -- those drop the native title bar, and WezTerm on Windows then creates every
+   -- window too tall: `create_window` sizes it with AdjustWindowRectEx, which
+   -- adds the caption and top frame (31px at 96 dpi), while WM_NCCALCSIZE hands
+   -- that strip to the client area. 31px is one extra 20px row.
+   --
+   -- A local window never notices. A window attaching to the mux server does:
+   -- its panes already exist, so every attach resized every pane -- 70 -> 71 ->
+   -- 70 rows within 150ms when the window was then maximized, and one row
+   -- taller for good on each attach when it was not. TUIs caught mid-draw came
+   -- out mangled, and zsh under MSYS misses some of those resizes outright (see
+   -- the size re-read in fleet's Windows zshrc).
+   --
+   -- Measured over three attaches each, restored and maximized: integrated
+   -- buttons resized the pane every time, the native title bar never. No
+   -- setting compensates -- padding, borders and the tab bar are counted the
+   -- same way at creation and at layout. Do not switch back until
+   -- window/src/os/windows/window.rs stops adding the caption for windows that
+   -- have no native title bar.
+   window_decorations = 'TITLE|RESIZE',
    adjust_window_size_when_changing_font_size = false,
    window_close_confirmation = 'NeverPrompt',
    -- stylua: ignore
    tab_bar_style = {
-      window_hide           = wezterm.format({ { Foreground = { Color = p.text } },  { Text = ' ' .. wezterm.nerdfonts.md_window_minimize .. ' ' } }),
-      window_hide_hover     = wezterm.format({ { Foreground = { Color = p.peach } }, { Text = ' ' .. wezterm.nerdfonts.md_window_minimize .. ' ' } }),
-      window_maximize       = wezterm.format({ { Foreground = { Color = p.text } },  { Text = ' ' .. wezterm.nerdfonts.md_window_maximize .. ' ' } }),
-      window_maximize_hover = wezterm.format({ { Foreground = { Color = p.peach } }, { Text = ' ' .. wezterm.nerdfonts.md_window_maximize .. ' ' } }),
-      window_close          = wezterm.format({ { Foreground = { Color = p.text } },  { Text = ' ' .. wezterm.nerdfonts.md_window_close .. ' ' } }),
-      window_close_hover    = wezterm.format({ { Foreground = { Color = p.red } },   { Text = ' ' .. wezterm.nerdfonts.md_window_close .. ' ' } }),
       new_tab               = wezterm.format({ { Foreground = { Color = p.text } },  { Text = ' ' .. wezterm.nerdfonts.md_plus .. ' ' } }),
       new_tab_hover         = wezterm.format({ { Foreground = { Color = p.green } }, { Text = ' ' .. wezterm.nerdfonts.md_plus .. ' ' } }),
    },
    window_frame = {
       active_titlebar_bg = p.ui.titlebar,
       inactive_titlebar_bg = p.ui.titlebar,
-      button_bg = p.ui.titlebar,
-      button_fg = p.text,
-      button_hover_bg = p.base,
-      button_hover_fg = p.peach,
       font = wezterm.font({ family = 'JetBrainsMono Nerd Font', weight = 'Bold' }),
       font_size = 11.0,
    },

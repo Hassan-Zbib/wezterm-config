@@ -54,7 +54,7 @@ palette.ui = {
    status_bg     = 'rgba(0, 0, 0, 0.4)',
    status_bg_alt = 'rgba(0, 0, 0, 0.55)',
 
-   -- Integrated titlebar. Pure black so it disappears into the window border.
+   -- `window_frame` titlebar fill. Pure black so it disappears into the window border.
    titlebar      = '#000000',
 }
 
