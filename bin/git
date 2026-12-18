@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Wrapper that routes to Windows-native git.exe under Claude Code, where the
-# MSYS2 git at /mingw64/bin/git segfaults on fork-exec of ssh. Outside Claude
-# Code, falls through to the normal MSYS2 git so interactive Git Bash sessions
-# keep their usual behavior (path translation, etc.).
-if [[ -n "$CLAUDECODE" ]]; then
-   exec "/c/Program Files/Git/cmd/git.exe" "$@"
+# Wrapper around git for Git Bash. Under Claude Code the MSYS2 git at
+# /mingw64/bin/git segfaults on fork-exec of ssh, so route to Windows-native
+# git.exe there. Elsewhere keep the MSYS2 git (path translation, etc.), but only
+# while it exists: a Git for Windows update can leave /mingw64/bin without it,
+# and then every git call would fail with "No such file or directory".
+if [[ -z "$CLAUDECODE" && -x /mingw64/bin/git.exe ]]; then
+   exec /mingw64/bin/git.exe "$@"
 fi
-exec /mingw64/bin/git "$@"
+exec "/c/Program Files/Git/cmd/git.exe" "$@"
